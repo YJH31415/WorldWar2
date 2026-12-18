@@ -60,6 +60,7 @@ export default function App() {
   const hostRef = useRef<HTMLDivElement>(null);
   const appRef = useRef<Application | null>(null);
   const layerRef = useRef<Container | null>(null);
+  const resizeHandlerRef = useRef<(() => void) | null>(null);
   const [map, setMap] = useState<MapKey>("world");
   const [era, setEra] = useState<Era>("modern");
   const [name, setName] = useState("");
@@ -93,6 +94,7 @@ export default function App() {
       title.position.set(24, 18); layer.addChild(title);
       drawCells(layer, cells, country, selected, (cell) => handleCell(cell));
       const onResize = () => { if (layerRef.current) { layerRef.current.scale.set(Math.min(app.screen.width / 1000, app.screen.height / 520) * zoom); layerRef.current.position.set((app.screen.width - 1000 * layerRef.current.scale.x) / 2 + pan.x, (app.screen.height - 520 * layerRef.current.scale.y) / 2 + pan.y); } };
+      resizeHandlerRef.current = onResize;
       window.addEventListener("resize", onResize);
       app.canvas.addEventListener("wheel", onWheel, { passive: false });
       let dragging = false, last = { x: 0, y: 0 };
@@ -103,7 +105,7 @@ export default function App() {
       function onWheel(e: WheelEvent) { e.preventDefault(); setZoom(z => Math.max(.65, Math.min(2.4, z * (e.deltaY < 0 ? 1.08 : .92)))); }
       onResize();
     });
-    return () => { destroyed = true; window.removeEventListener("resize", () => undefined); appRef.current?.destroy(true); appRef.current = null; layerRef.current = null; };
+    return () => { destroyed = true; if (resizeHandlerRef.current) window.removeEventListener("resize", resizeHandlerRef.current); resizeHandlerRef.current = null; appRef.current?.destroy(true); appRef.current = null; layerRef.current = null; };
   // The renderer is initialized once; game state is redrawn in the effect below.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
