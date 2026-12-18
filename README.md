@@ -37,8 +37,13 @@ npm run preview
 - PixiJS 8 (2D 렌더링)
 - GitHub Actions + GitHub Pages
 
+## 개발 단계
+- Alpha 0.1: 기본 지도 프로토타입 및 국가 창설/영토 확장
+- Alpha 0.2: 실제 지리 데이터, 대륙별 지도, 국가별 행정구역 지도 (계획 단계)
+
 ## 문서
 - [1단계 상세 개발 계획](docs/PHASE1_PLAN.md)
+- [2단계 상세 개발 계획](docs/PHASE2_PLAN.md)
 - [개발 구조 및 규칙](docs/DEVELOPMENT.md)
 
 ## 라이선스
