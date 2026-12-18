@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Application, Container, Graphics, Text } from "pixi.js";
+import { addGeographicMap } from "./mapData";
 
 type Cell = { id: string; q: number; r: number; x: number; y: number; owner: string | null; };
 type MapKey = "world" | "north-america" | "europe" | "asia";
@@ -71,6 +72,7 @@ export default function App() {
   const [notice, setNotice] = useState("국가 이름을 정하고 지도에서 시작 지점을 선택하세요.");
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState({ x: 0, y: 0 });
+  const [mapStatus, setMapStatus] = useState("실제 국경 데이터 불러오는 중");
 
   const owned = useMemo(() => cells.filter(c => c.owner === country).length, [cells, country]);
   const byId = useMemo(() => new Map(cells.map(c => [c.id, c])), [cells]);
@@ -85,11 +87,7 @@ export default function App() {
       app.canvas.style.width = "100%"; app.canvas.style.height = "100%"; app.canvas.style.touchAction = "none";
       appRef.current = app;
       const layer = new Container(); app.stage.addChild(layer); layerRef.current = layer;
-      const graphics = new Graphics();
-      for (const poly of LAND) {
-        graphics.poly(poly.map(([x,y]) => [x * 1000, y * 520]).flat()).fill({ color: 0x1d3448, alpha: .95 }).stroke({ color: 0x36546b, width: 2 });
-      }
-      layer.addChild(graphics);
+      void addGeographicMap(layer, map).then(count => setMapStatus(`실제 국가 경계 ${count}개 로드 완료`)).catch(() => setMapStatus("실제 지도 데이터를 불러오지 못했습니다. 네트워크 연결을 확인하세요."));
       const title = new Text({ text: "WORLDFRONT  /  TERRITORY SIMULATION", style: { fill: "#8aa9bd", fontSize: 13, letterSpacing: 2 } });
       title.position.set(24, 18); layer.addChild(title);
       drawCells(layer, cells, country, selected, (cell) => handleCell(cell));
@@ -117,7 +115,16 @@ export default function App() {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cells, country, selected]);
 
-  useEffect(() => { setCells(buildCells(map)); setCountry(""); setSelected(null); setNotice("새 지도가 준비되었습니다. 국가를 생성하세요."); }, [map]);
+  useEffect(() => {
+    setCells(buildCells(map)); setCountry(""); setSelected(null); setNotice("새 지도가 준비되었습니다. 국가를 생성하세요.");
+    const layer = layerRef.current;
+    if (layer) {
+      const oldMap = layer.children[0];
+      if (oldMap) { layer.removeChild(oldMap); oldMap.destroy({ children: true }); }
+      setMapStatus("실제 국경 데이터 불러오는 중");
+      void addGeographicMap(layer, map).then(count => setMapStatus(`실제 국가 경계 ${count}개 로드 완료`)).catch(() => setMapStatus("실제 지도 데이터를 불러오지 못했습니다. 네트워크 연결을 확인하세요."));
+    }
+  }, [map]);
 
   function handleCell(cell: Cell) {
     if (!country) {
@@ -149,7 +156,7 @@ export default function App() {
 
   return <main className="shell">
     <header className="topbar">
-      <div className="brand"><span className="brand-mark">W</span><div><strong>WORLDFRONT</strong><small>ALPHA 0.1 · TERRITORY SIMULATION</small></div></div>
+      <div className="brand"><span className="brand-mark">W</span><div><strong>WORLDFRONT</strong><small>ALPHA 0.2 · GEOGRAPHIC MAP</small></div></div>
       <div className="top-stats"><span><i className="dot green" /> LOCAL SANDBOX</span><span>시대 <b>{ERAS.find(e=>e.id===era)?.label}</b></span><span>영토 <b>{owned}</b></span></div>
     </header>
     <section className="workspace">
@@ -168,7 +175,7 @@ export default function App() {
       <section className="map-panel">
         <div className="map-toolbar"><div><span className="live-dot" /> LIVE MAP <span className="map-name">{MAPS.find(m=>m.id===map)?.label}</span></div><div className="zoom-controls"><button onClick={()=>setZoom(z=>Math.max(.65,z-.12))}>−</button><span>{Math.round(zoom*100)}%</span><button onClick={()=>setZoom(z=>Math.min(2.4,z+.12))}>＋</button><button onClick={()=>{setZoom(1);setPan({x:0,y:0});}}>초기화</button></div></div>
         <div className="map-canvas" ref={hostRef} />
-        <div className="map-legend"><span><i className="legend-dot neutral" /> 미점령</span><span><i className="legend-dot owned" /> 내 영토</span><span>클릭: 선택·확장 / 드래그: 이동 / 휠: 확대</span></div>
+        <div className="map-legend"><span>{mapStatus}</span><span><i className="legend-dot neutral" /> 미점령</span><span><i className="legend-dot owned" /> 내 영토</span><span>클릭: 선택·확장 / 드래그: 이동 / 휠: 확대</span></div>
       </section>
       <aside className="panel info">
         <div className="eyebrow">03 / NATION STATUS</div><h2>국가 현황</h2>
@@ -179,7 +186,7 @@ export default function App() {
         <div className="divider" /><div className="eyebrow">ALPHA ROADMAP</div><ul className="roadmap"><li className="done">지도·국가 창설</li><li className="done">기본 영토 확장</li><li>경제·자원 시스템</li><li>AI 국가와 전쟁</li><li>실시간 멀티플레이</li></ul>
       </aside>
     </section>
-    <footer>WORLDFRONT · 독립 개발 프로젝트 · Alpha 0.1 · 게임 데이터는 현재 기기에서만 처리됩니다.</footer>
+    <footer>WORLDFRONT · 독립 개발 프로젝트 · Alpha 0.2 · 지도 데이터: Natural Earth 기반 GeoJSON</footer>
   </main>;
 }
 
