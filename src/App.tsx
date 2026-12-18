@@ -68,6 +68,7 @@ export default function App() {
   const appRef = useRef<Application | null>(null);
   const layerRef = useRef<Container | null>(null);
   const resizeHandlerRef = useRef<(() => void) | null>(null);
+  const firstMapEffect = useRef(true);
   const savedRef = useRef<SaveData | null>(readSave());
   const saved = savedRef.current;
   const [map, setMap] = useState<MapKey>(saved?.map ?? "world");
@@ -138,10 +139,13 @@ export default function App() {
     const old = layer.children.slice(1); old.forEach(c => layer.removeChild(c).destroy({ children: true }));
     drawCells(layer, cells, country, selected, handleCell);
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [cells, country, selected]);
+  }, [cells, country, selected, selectedBuilding, buildings, economy]);
 
   useEffect(() => {
-    setCells(buildCells(map)); setCountry(""); setSelected(null); setBuildings([]); setEconomy(initialEconomy()); setSelectedBuilding(null); setNotice("새 지도가 준비되었습니다. 국가를 생성하세요.");
+    if (firstMapEffect.current) { firstMapEffect.current = false; }
+    else {
+      setCells(buildCells(map)); setCountry(""); setSelected(null); setBuildings([]); setEconomy(initialEconomy()); setSelectedBuilding(null); setNotice("새 지도가 준비되었습니다. 국가를 생성하세요.");
+    }
     const layer = layerRef.current;
     if (layer) {
       const oldMap = layer.children[0];
