@@ -65,7 +65,7 @@ export default function App() {
   const [name, setName] = useState("");
   const [flag, setFlag] = useState("🏳️");
   const [country, setCountry] = useState("");
-  const [cells, setCells] = useState<Cell[]>([]);
+  const [cells, setCells] = useState<Cell[]>(() => buildCells("world"));
   const [selected, setSelected] = useState<string | null>(null);
   const [notice, setNotice] = useState("국가 이름을 정하고 지도에서 시작 지점을 선택하세요.");
   const [zoom, setZoom] = useState(1);
@@ -93,7 +93,7 @@ export default function App() {
       title.position.set(24, 18); layer.addChild(title);
       drawCells(layer, cells, country, selected, (cell) => handleCell(cell));
       const onResize = () => { if (layerRef.current) { layerRef.current.scale.set(Math.min(app.screen.width / 1000, app.screen.height / 520) * zoom); layerRef.current.position.set((app.screen.width - 1000 * layerRef.current.scale.x) / 2 + pan.x, (app.screen.height - 520 * layerRef.current.scale.y) / 2 + pan.y); } };
-      app.ticker.add(onResize);
+      window.addEventListener("resize", onResize);
       app.canvas.addEventListener("wheel", onWheel, { passive: false });
       let dragging = false, last = { x: 0, y: 0 };
       app.canvas.addEventListener("pointerdown", (e) => { dragging = true; last = { x: e.clientX, y: e.clientY }; });
@@ -103,7 +103,7 @@ export default function App() {
       function onWheel(e: WheelEvent) { e.preventDefault(); setZoom(z => Math.max(.65, Math.min(2.4, z * (e.deltaY < 0 ? 1.08 : .92)))); }
       onResize();
     });
-    return () => { destroyed = true; appRef.current?.destroy(true); appRef.current = null; layerRef.current = null; };
+    return () => { destroyed = true; window.removeEventListener("resize", () => undefined); appRef.current?.destroy(true); appRef.current = null; layerRef.current = null; };
   // The renderer is initialized once; game state is redrawn in the effect below.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
