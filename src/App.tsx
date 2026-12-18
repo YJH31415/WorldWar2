@@ -1,10 +1,16 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Application, Container, Graphics, Text } from "pixi.js";
 import { addGeographicMap } from "./mapData";
+import { BUILDINGS, Building, BuildingType, canAfford, initialEconomy, payBuildingCost, simulateEconomyTick, EconomyState } from "./economy";
 
 type Cell = { id: string; q: number; r: number; x: number; y: number; owner: string | null; };
 type MapKey = "world" | "north-america" | "europe" | "asia";
 type Era = "modern" | "1940s" | "1980s";
+type SaveData = { version: 1; map: MapKey; era: Era; name: string; flag: string; country: string; cells: Cell[]; buildings: Building[]; economy: EconomyState };
+const SAVE_KEY = "worldfront-save-v1";
+function readSave(): SaveData | null {
+  try { const raw = localStorage.getItem(SAVE_KEY); if (!raw) return null; const parsed = JSON.parse(raw) as SaveData; return parsed.version === 1 && Array.isArray(parsed.cells) && Array.isArray(parsed.buildings) ? parsed : null; } catch { return null; }
+}
 
 const MAPS: { id: MapKey; label: string }[] = [
   { id: "world", label: "전 세계" },
@@ -62,12 +68,17 @@ export default function App() {
   const appRef = useRef<Application | null>(null);
   const layerRef = useRef<Container | null>(null);
   const resizeHandlerRef = useRef<(() => void) | null>(null);
-  const [map, setMap] = useState<MapKey>("world");
-  const [era, setEra] = useState<Era>("modern");
-  const [name, setName] = useState("");
-  const [flag, setFlag] = useState("🏳️");
-  const [country, setCountry] = useState("");
-  const [cells, setCells] = useState<Cell[]>(() => buildCells("world"));
+  const savedRef = useRef<SaveData | null>(readSave());
+  const saved = savedRef.current;
+  const [map, setMap] = useState<MapKey>(saved?.map ?? "world");
+  const [era, setEra] = useState<Era>(saved?.era ?? "modern");
+  const [name, setName] = useState(saved?.name ?? "");
+  const [flag, setFlag] = useState(saved?.flag ?? "🏳️");
+  const [country, setCountry] = useState(saved?.country ?? "");
+  const [cells, setCells] = useState<Cell[]>(saved?.cells ?? buildCells(saved?.map ?? "world"));
+  const [buildings, setBuildings] = useState<Building[]>(saved?.buildings ?? []);
+  const [economy, setEconomy] = useState<EconomyState>(saved?.economy ?? initialEconomy());
+  const [selectedBuilding, setSelectedBuilding] = useState<BuildingType | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
   const [notice, setNotice] = useState("국가 이름을 정하고 지도에서 시작 지점을 선택하세요.");
   const [zoom, setZoom] = useState(1);
@@ -109,6 +120,20 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    if (!country) return;
+    const timer = window.setInterval(() => {
+      setEconomy(current => simulateEconomyTick(current, buildings, owned));
+    }, 5000);
+    return () => window.clearInterval(timer);
+  }, [country, buildings, owned]);
+
+  useEffect(() => {
+    if (!country) { localStorage.removeItem(SAVE_KEY); return; }
+    const save: SaveData = { version: 1, map, era, name, flag, country, cells, buildings, economy };
+    try { localStorage.setItem(SAVE_KEY, JSON.stringify(save)); } catch { setNotice("저장 공간이 부족해 자동 저장에 실패했습니다."); }
+  }, [map, era, name, flag, country, cells, buildings, economy]);
+
+  useEffect(() => {
     const layer = layerRef.current; if (!layer) return;
     const old = layer.children.slice(1); old.forEach(c => layer.removeChild(c).destroy({ children: true }));
     drawCells(layer, cells, country, selected, handleCell);
@@ -116,7 +141,7 @@ export default function App() {
   }, [cells, country, selected]);
 
   useEffect(() => {
-    setCells(buildCells(map)); setCountry(""); setSelected(null); setNotice("새 지도가 준비되었습니다. 국가를 생성하세요.");
+    setCells(buildCells(map)); setCountry(""); setSelected(null); setBuildings([]); setEconomy(initialEconomy()); setSelectedBuilding(null); setNotice("새 지도가 준비되었습니다. 국가를 생성하세요.");
     const layer = layerRef.current;
     if (layer) {
       const oldMap = layer.children[0];
@@ -132,9 +157,18 @@ export default function App() {
       setNotice("국가 이름을 입력하고 ‘이 위치에서 국가 창설’을 누르세요.");
       return;
     }
+    const current = cells.find(c => c.id === cell.id);
+    if (current?.owner === country && selectedBuilding) {
+      if (buildings.some(building => building.cellId === cell.id)) { setNotice("이 영토에는 이미 시설이 있습니다."); return; }
+      if (!canAfford(economy, selectedBuilding)) { setNotice("자원이 부족해 건설할 수 없습니다."); return; }
+      setEconomy(value => payBuildingCost(value, selectedBuilding));
+      setBuildings(value => [...value, { type: selectedBuilding, cellId: cell.id, level: 1 }]);
+      setNotice(`${BUILDINGS[selectedBuilding].name} 건설 완료!`);
+      setSelectedBuilding(null);
+      return;
+    }
+    if (current?.owner) { setNotice("내 영토를 선택하거나 인접한 빈 영토를 확장하세요."); return; }
     setCells(prev => {
-      const current = prev.find(c => c.id === cell.id);
-      if (!current || current.owner) { setNotice("이미 점령된 영토입니다."); return prev; }
       const neighbors = [[1,0],[-1,0],[0,1],[0,-1],[1,-1],[-1,1]];
       const adjacent = neighbors.some(([dq,dr]) => prev.some(p => p.q === cell.q + dq && p.r === cell.r + dr && p.owner === country));
       if (!adjacent) { setNotice("인접한 빈 영토만 확장할 수 있습니다."); return prev; }
@@ -149,10 +183,11 @@ export default function App() {
     const target = byId.get(selected);
     if (!target || target.owner) { setNotice("선택한 위치는 시작할 수 없습니다."); return; }
     setCountry(trimmed);
+    setEconomy(initialEconomy()); setBuildings([]);
     setCells(prev => prev.map(c => c.id === selected ? { ...c, owner: trimmed } : c));
     setNotice(`${trimmed} 국가가 창설되었습니다. 인접한 빈 땅을 클릭해 확장하세요.`);
   }
-  function reset() { setCountry(""); setName(""); setSelected(null); setCells(buildCells(map)); setNotice("초기화되었습니다. 새 국가를 창설하세요."); }
+  function reset() { setCountry(""); setName(""); setSelected(null); setCells(buildCells(map)); setBuildings([]); setEconomy(initialEconomy()); setSelectedBuilding(null); localStorage.removeItem(SAVE_KEY); setNotice("초기화되었습니다. 새 국가를 창설하세요."); }
 
   return <main className="shell">
     <header className="topbar">
@@ -180,13 +215,18 @@ export default function App() {
       <aside className="panel info">
         <div className="eyebrow">03 / NATION STATUS</div><h2>국가 현황</h2>
         {country ? <><div className="nation-card"><span className="big-flag">{flag}</span><div><strong>{country}</strong><small>신생 국가 · {ERAS.find(e=>e.id===era)?.label}</small></div></div>
-          <div className="metric"><span>영토 타일</span><b>{owned}</b></div><div className="metric"><span>초기 자금</span><b>1,000 ₩</b></div><div className="metric"><span>인구 지수</span><b>{(owned*1000).toLocaleString()}</b></div><div className="metric"><span>국가 상태</span><b className="status">확장 중</b></div>
-          <div className="callout">현재 버전은 로컬 샌드박스입니다. 브라우저를 닫으면 게임 상태가 저장되지 않습니다.</div>
+          <div className="metric"><span>영토 타일</span><b>{owned}</b></div><div className="economy-grid">
+            {([["돈", economy.money, "₩"], ["식량", economy.food, "🍞"], ["철강", economy.steel, "▰"], ["석유", economy.oil, "🛢️"], ["전력", economy.power, "⚡"]] as [string, number, string][]).map(([label, value, unit]) => <div className="resource-card" key={label}><span>{label}</span><b>{Math.floor(value).toLocaleString()} <small>{unit}</small></b></div>)}
+          </div>
+          <div className="metric"><span>인구</span><b>{Math.floor(economy.population).toLocaleString()}</b></div><div className="metric"><span>행복도</span><b>{Math.floor(economy.happiness)}%</b></div><div className="metric"><span>영토 타일</span><b>{owned}</b></div><div className="metric"><span>건설 시설</span><b>{buildings.length}</b></div>
+          <div className="build-section"><strong>시설 건설</strong><p>시설을 선택한 뒤 내 빈 영토를 클릭하세요.</p><div className="building-grid">{(Object.keys(BUILDINGS) as BuildingType[]).map(type => <button key={type} className={selectedBuilding===type?"building-choice active":"building-choice"} onClick={()=>setSelectedBuilding(selectedBuilding===type?null:type)} disabled={!canAfford(economy,type)}><span>{BUILDINGS[type].icon}</span><b>{BUILDINGS[type].name}</b><small>{BUILDINGS[type].cost.money?.toLocaleString() ?? 0}₩</small></button>)}</div>{selectedBuilding && <div className="build-hint">{BUILDINGS[selectedBuilding].description} · 클릭하여 건설 위치 선택</div>}</div>
+          <div className="metric"><span>경제 틱</span><b>{economy.tick}</b></div>
+          <div className="callout">게임은 이 브라우저에 자동 저장됩니다. 온라인 동기화는 아직 지원하지 않습니다. 경제는 5초마다 갱신됩니다.</div>
         </> : <div className="empty-state"><span>◎</span><strong>국가가 없습니다</strong><p>왼쪽에서 이름을 입력한 뒤 지도 위의 육지를 선택하고 국가를 창설하세요.</p></div>}
-        <div className="divider" /><div className="eyebrow">ALPHA ROADMAP</div><ul className="roadmap"><li className="done">지도·국가 창설</li><li className="done">기본 영토 확장</li><li>경제·자원 시스템</li><li>AI 국가와 전쟁</li><li>실시간 멀티플레이</li></ul>
+        <div className="divider" /><div className="eyebrow">ALPHA ROADMAP</div><ul className="roadmap"><li className="done">지도·국가 창설</li><li className="done">기본 영토 확장</li><li className="done">경제·자원·시설</li><li>AI 국가와 전쟁</li><li>실시간 멀티플레이</li></ul>
       </aside>
     </section>
-    <footer>WORLDFRONT · 독립 개발 프로젝트 · Alpha 0.2 · 지도 데이터: Natural Earth 기반 GeoJSON</footer>
+    <footer>WORLDFRONT · 독립 개발 프로젝트 · Alpha 0.3 · 경제 시뮬레이션 · 지도 데이터: 외부 GeoJSON</footer>
   </main>;
 }
 
